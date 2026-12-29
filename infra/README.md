@@ -76,7 +76,7 @@ API_ENDPOINT=$(terraform -chdir=infra/environments/floci-local output -raw api_e
 curl --fail -H "Host: ${API_ENDPOINT#https://}" http://localhost:4566/api/health
 ```
 
-Expect `{"status":"ok","checks":{"database":"up","redis":"up"}}`.
+Expect `{"status":"ok","checks":{"database":"up"}}`.
 Floci can continue reporting empty Lambda `image_config` and worker reserved-concurrency
 differences after applying. Inspect live Lambda configuration before treating those as runtime drift.
 
@@ -104,8 +104,8 @@ app with `pnpm --filter web-app dev` in another terminal. The host-run NestJS AP
 not needed. Keeping the browser-facing URL on `localhost` preserves the existing
 localhost authentication cookie scope.
 
-Verify the proxy with `curl --fail http://localhost:3002/api/health`; expect database
-and Redis checks to be `up`. Stop the proxy with Ctrl+C.
+Verify the proxy with `curl --fail http://localhost:3002/api/health`; expect the database
+check to be `up`. Stop the proxy with Ctrl+C.
 
 ## Local Floci S3
 

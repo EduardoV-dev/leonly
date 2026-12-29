@@ -15,7 +15,7 @@ Track the infrastructure review findings and verification in the
 1. Configure the staging S3 backend with native lockfiles and test shared state access, locking,
    recovery, and isolated version restoration. Back up and explicitly migrate any existing staging
    state. Keep state, saved plans, and backups private.
-2. Provision Neon in `aws-us-east-1`, isolated Upstash Redis, and private R2 uploads with the
+2. Provision Neon in `aws-us-east-1` and private R2 uploads with the
    staging frontend origin. Protect persistent resources from accidental destruction. Configure
    separate migration, API, and worker database roles and versioned SQL grants; use a direct URL
    for migrations and pooled URLs for runtimes.
@@ -37,7 +37,7 @@ Track the infrastructure review findings and verification in the
 ## Acceptance Criteria
 
 - Terraform plans and provisions isolated staging services; local Floci and future production are
-  unaffected. Neon, Redis, R2, queues, and application roles have the required least privileges.
+  unaffected. Neon, R2, queues, and application roles have the required least privileges.
 - State and lockfile access works locally and through OIDC; lock contention and recovery are tested.
   Secrets supplied to Lambda through Terraform are recognized as present in state and saved plans.
 - The worker is ready before API publication, and initial queue consumption stays disabled until

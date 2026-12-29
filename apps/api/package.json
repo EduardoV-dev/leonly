@@ -29,8 +29,6 @@
     "@nestjs/platform-express": "^12.1.2",
     "@nestjs/swagger": "^12.0.2",
     "@scalar/nestjs-api-reference": "^1.2.23",
-    "@upstash/ratelimit": "2.0.6",
-    "@upstash/redis": "^1.39.0",
     "better-auth": "1.6.23",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",

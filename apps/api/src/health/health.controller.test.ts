@@ -34,14 +34,12 @@ describe("GET /api/health", () => {
   });
 
   it.each([
-    { database: "up", redis: "up", status: "ok", httpStatus: 200 },
-    { database: "down", redis: "up", status: "degraded", httpStatus: 503 },
-    { database: "up", redis: "down", status: "degraded", httpStatus: 503 },
-    { database: "down", redis: "down", status: "down", httpStatus: 503 },
+    { database: "up", status: "ok", httpStatus: 200 },
+    { database: "down", status: "down", httpStatus: 503 },
   ] as const)(
-    "returns $status directly for database=$database and redis=$redis",
-    async ({ database, redis, status, httpStatus }) => {
-      const health = { status, checks: { database, redis } };
+    "returns $status directly for database=$database",
+    async ({ database, status, httpStatus }) => {
+      const health = { status, checks: { database } };
       check.mockResolvedValue(health);
       await request(app.getHttpServer())
         .get("/api/health")

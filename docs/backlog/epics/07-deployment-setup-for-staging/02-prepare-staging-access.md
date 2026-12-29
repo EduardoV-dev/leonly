@@ -9,7 +9,7 @@ Actions can provision and deploy staging securely.
 
 ## Work to do
 
-1. Confirm AWS, Neon, Upstash, Cloudflare, Google OAuth, and Vercel access, regions, free-plan
+1. Confirm AWS, Neon, Cloudflare, Google OAuth, and Vercel access, regions, free-plan
    eligibility, and capacity. Resolve any paid-plan requirements before incurring charges.
 2. Bootstrap a dedicated private, encrypted, versioned S3 state bucket in `us-east-1`, with public
    access blocked and retention for previous versions. Record its ownership and protect any local

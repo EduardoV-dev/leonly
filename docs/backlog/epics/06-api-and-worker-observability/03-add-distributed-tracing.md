@@ -18,7 +18,7 @@ the stage responsible for a failure or delay.
 ## Acceptance Criteria
 
 - OpenTelemetry tracing covers API requests, including authentication handlers, and important database,
-  Redis, storage, and queue operations. Instrumentation loads before dependencies and avoids duplicate spans.
+  storage, and queue operations. Instrumentation loads before dependencies and avoids duplicate spans.
 - Worker spans distinguish event handling, database/storage operations, original-image preparation,
   and variant processing. Failed record outcomes mark the appropriate spans even when the Lambda
   returns a successful invocation with partial batch failures.

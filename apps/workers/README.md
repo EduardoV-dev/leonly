@@ -50,7 +50,7 @@ the existing workspace packages. Terraform definitions remain in the repository-
 
 ## Runtime configuration
 
-Provide `DATABASE_URL`, `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, and `STORAGE_SECRET_ACCESS_KEY`. The worker needs neither API authentication configuration nor Redis or publisher queue configuration. Both production and Floci receive queue records through a Lambda event-source mapping.
+Provide `DATABASE_URL`, `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, and `STORAGE_SECRET_ACCESS_KEY`. The worker does not need API authentication or publisher queue configuration. Both production and Floci receive queue records through a Lambda event-source mapping.
 
 `@leonly/database` owns the Prisma schema, migrations, generated client, and
 `PrismaConnection.createAdapter`. The worker creates its own runtime client with worker-specific

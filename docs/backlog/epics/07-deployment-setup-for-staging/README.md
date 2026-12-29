@@ -16,7 +16,7 @@ image worker. Explain Terraform as it is introduced so the owner understands its
 | --- | --- |
 | Frontend | New Vercel project at `https://stg.leonly.eduardov.dev`; GitHub Actions owns deployment. |
 | Backend | AWS Lambda, API Gateway, ECR, and SQS in `us-east-1`; API at `https://api.stg.leonly.eduardov.dev`. Terraform state uses a separate private, versioned S3 bucket. |
-| Data | Terraform-provisioned Neon in `aws-us-east-1` and isolated Upstash Redis. |
+| Data | Terraform-provisioned Neon PostgreSQL in `aws-us-east-1`. |
 | Cloudflare | DNS for `eduardov.dev` and private R2 uploads. |
 | Releases | Public repository; required PR checks gate merges to `staging`, which trigger automatic deployment without a separate approval. |
 | Budget | Target $5/month for staging, using eligible free plans and low usage; not a guaranteed spending cap. |

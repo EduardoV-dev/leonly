@@ -5,10 +5,7 @@ export default defineConfig({
   plugins: [swc.vite()],
   test: {
     environment: "node",
-    setupFiles: ["./src/app/tests/rate-limit-setup.ts"],
     env: {
-      UPSTASH_REDIS_REST_URL: "https://redis.example.com",
-      UPSTASH_REDIS_REST_TOKEN: "test-token",
       STORAGE_ENDPOINT: "http://localhost:4566",
       STORAGE_REGION: "us-east-1",
       STORAGE_BUCKET: "test-bucket",

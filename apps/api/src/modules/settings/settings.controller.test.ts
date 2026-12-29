@@ -5,7 +5,7 @@ import { SwaggerModule } from "@nestjs/swagger";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppModule } from "../../app/app.module";
-import { rateLimitStorage } from "../../app/tests/rate-limit-setup";
+import { rateLimitCheck } from "../../app/tests/rate-limit-setup";
 import {
   edits,
   lockedSettings,
@@ -38,13 +38,8 @@ vi.mock("../../common/prisma/prisma.service", () => ({
 vi.mock("../../auth/configs/auth.config", () => ({
   createAuth: () => ({ api: { getSession: session } }),
 }));
-vi.mock("../../common/redis/redis.service", () => ({
-  RedisService: class {},
-}));
 vi.mock("../../common/configs/environment-variables.config", () => ({
   ENVIRONMENT_VARIABLES: {
-    UPSTASH_REDIS_REST_URL: "https://redis.example.com",
-    UPSTASH_REDIS_REST_TOKEN: "test-token",
     STORAGE_ENDPOINT: "http://localhost:4566",
     STORAGE_REGION: "us-east-1",
     STORAGE_BUCKET: "test-bucket",
@@ -69,7 +64,9 @@ describe("settings API", () => {
     await app?.close();
   });
   beforeEach(() => {
-    vi.resetAllMocks();
+    for (const mock of [session, queryRaw, findUser, findMember, countMembers, updateSpace]) {
+      mock.mockReset();
+    }
     session.mockResolvedValue({ user: { id: "current-user", name: "Leo" } });
     queryRaw.mockResolvedValue([member]);
     findUser.mockResolvedValue({ email: "leo@example.com", accounts: [{ providerId: "google" }] });
@@ -321,9 +318,11 @@ describe("settings API", () => {
       /^(leo|lov|mem|our|duo|two|joy|sun|lny)[abcdefghjkmnpqrstuvwxyz23456789]{5}$/,
     );
     expect(details.data.inviteCodeExpiresAt.getTime()).toBeGreaterThanOrEqual(before + 86_400_000);
-    expect(rateLimitStorage.limit).toHaveBeenCalledWith(
-      "user:current-user",
-      expect.objectContaining({ prefix: expect.stringContaining("endpoint:invite-regeneration") }),
+    expect(rateLimitCheck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identifier: "user:current-user",
+        policy: expect.objectContaining({ key: "invite-regeneration" }),
+      }),
     );
   });
 
@@ -342,11 +341,10 @@ describe("settings API", () => {
   });
 
   it("enforces the regeneration limit and returns Retry-After", async () => {
-    rateLimitStorage.limit.mockImplementation(async (_identifier, options) =>
-      options.prefix.includes("endpoint:invite-regeneration")
-        ? { success: false, reset: Date.now() + 600_000, pending: Promise.resolve() }
-        : undefined,
-    );
+    rateLimitCheck.mockImplementation(async ({ policy }) => ({
+      success: policy?.key !== "invite-regeneration",
+      reset: Date.now() + 600_000,
+    }));
     const response = await regenerate().expect(429);
     expect(Number(response.headers["retry-after"])).toBeGreaterThanOrEqual(599);
     expect(updateSpace).not.toHaveBeenCalled();
@@ -356,9 +354,11 @@ describe("settings API", () => {
   it("counts regeneration requests even without an active membership", async () => {
     findMember.mockResolvedValue(null);
     await regenerate().expect(404);
-    expect(rateLimitStorage.limit).toHaveBeenCalledWith(
-      "user:current-user",
-      expect.objectContaining({ prefix: expect.stringContaining("endpoint:invite-regeneration") }),
+    expect(rateLimitCheck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identifier: "user:current-user",
+        policy: expect.objectContaining({ key: "invite-regeneration" }),
+      }),
     );
   });
 
@@ -373,7 +373,7 @@ describe("settings API", () => {
     );
     await regenerate().expect(201);
     expect(updateSpace).toHaveBeenCalledTimes(2);
-    expect(rateLimitStorage.limit).toHaveBeenCalledTimes(2);
+    expect(rateLimitCheck).toHaveBeenCalledTimes(2);
   });
 
   it("documents settings reads and mutations under their owning resource tags", () => {

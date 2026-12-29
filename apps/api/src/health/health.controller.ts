@@ -10,13 +10,12 @@ const HEALTH_SCHEMA = {
   type: "object" as const,
   required: ["status", "checks"],
   properties: {
-    status: { type: "string" as const, enum: ["ok", "degraded", "down"] },
+    status: { type: "string" as const, enum: ["ok", "down"] },
     checks: {
       type: "object" as const,
-      required: ["database", "redis"],
+      required: ["database"],
       properties: {
         database: { type: "string" as const, enum: ["up", "down"] },
-        redis: { type: "string" as const, enum: ["up", "down"] },
       },
     },
   },
@@ -33,21 +32,21 @@ export class HealthController {
   @ApiOperation({
     summary: "Check API health",
     description:
-      "Public, uncached dependency check, independent of rate-limit storage. Returns a direct { status, checks } body: ok/200 when all dependencies are up, degraded/503 for mixed results, or down/503 when all are down.",
+      "Public, uncached PostgreSQL check that bypasses rate limiting. Returns a direct { status, checks } body: ok/200 when the database is up or down/503 otherwise.",
   })
   @ApiResponse({
     status: HttpStatus.OK,
-    description: "All dependencies are healthy",
+    description: "Database is healthy",
     schema: {
       ...HEALTH_SCHEMA,
-      example: { status: "ok", checks: { database: "up", redis: "up" } },
+      example: { status: "ok", checks: { database: "up" } },
     },
   })
   @ApiServiceUnavailableResponse({
-    description: "At least one dependency is unhealthy",
+    description: "Database is unhealthy",
     schema: {
       ...HEALTH_SCHEMA,
-      example: { status: "degraded", checks: { database: "down", redis: "up" } },
+      example: { status: "down", checks: { database: "down" } },
     },
   })
   @ApiErrorResponses(HttpStatus.INTERNAL_SERVER_ERROR)

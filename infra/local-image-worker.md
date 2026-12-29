@@ -43,7 +43,7 @@ than the everyday local-image command. Production remains digest-pinned.
 ### 1. Start services and deploy the local API
 
 ```bash
-docker compose -f apps/api/docker-compose.yml up -d postgres redis redis-http floci
+docker compose -f apps/api/docker-compose.yml up -d postgres floci
 ```
 
 Configure `infra/environments/floci-local/local.auto.tfvars` with:
@@ -106,7 +106,7 @@ confirming the apply.
 
 Configure `api_environment_variables` and `worker_environment_variables` separately in
 `local.auto.tfvars`. Both containers need the Compose database (`postgres:5432`) and storage
-(`floci:4566`); the worker does not need the API's authentication or Redis settings. Use
+(`floci:4566`); the worker does not need the API's authentication settings. Use
 `example.tfvars` as the template; never use local credentials in production.
 
 ## Use and inspect the worker

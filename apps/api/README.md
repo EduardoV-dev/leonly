@@ -12,7 +12,7 @@ Upload and memory request schemas come from runtime DTO classes and use the glob
 
 | Method | Endpoint | Successful `data` | Endpoint-specific failures |
 | --- | --- | --- | --- |
-| GET | `/api/health` | Direct `{ "status": "ok", "checks": { "database": "up", "redis": "up" } }`, without an envelope | 503 for `degraded` or `down` |
+| GET | `/api/health` | Direct `{ "status": "ok", "checks": { "database": "up" } }`, without an envelope | 503 for `down` |
 | POST | `/api/spaces` | `{ "space_id": "<uuid>" }` | 400 invalid fields; 409 active membership already exists |
 | POST | `/api/spaces/memberships/onboarding` | `{ "completed": true }` | 409 no active membership |
 | PATCH | `/api/spaces/memberships/display-name` | `{ "displayName": "Leo", "status": "updated", "updatedAt": "<timestamp>" }` | 400 invalid input; 404 no active membership; 409 stale revision |
@@ -67,22 +67,20 @@ validation and domain failures can provide more specific messages.
 
 ### Health checks
 
-`GET /api/health` is public, bypasses Redis-backed rate limiting, and returns
-`Cache-Control: no-store`. Its body is returned directly without the ordinary API envelope.
-Each PostgreSQL/Redis probe reports `up` or `down`; failed or timed-out probes count as `down`.
+`GET /api/health` is public, bypasses rate limiting, and returns `Cache-Control: no-store`.
+It reports PostgreSQL health directly, without the ordinary API envelope.
 
 | Dependency results | `status` | HTTP status |
 | --- | --- | --- |
-| Both up | `ok` | 200 |
-| One up, one down | `degraded` | 503 |
-| Both down | `down` | 503 |
+| Database up | `ok` | 200 |
+| Database probe failed or timed out | `down` | 503 |
 
-For example, a failed database probe with healthy Redis returns HTTP 503:
+For example, a failed database probe returns HTTP 503:
 
 ```json
 {
-  "status": "degraded",
-  "checks": { "database": "down", "redis": "up" }
+  "status": "down",
+  "checks": { "database": "down" }
 }
 ```
 
@@ -108,8 +106,6 @@ Set these environment variables for the API:
 | `GOOGLE_CLIENT_SECRET` | Google OAuth web-client secret |
 | `NODE_ENV` | Runtime mode; use `development` locally. Other values use production-style logging |
 | `PORT` | API listen port; defaults to `3001` |
-| `UPSTASH_REDIS_REST_URL` | Redis HTTP endpoint; local Docker setup uses `http://localhost:8079` |
-| `UPSTASH_REDIS_REST_TOKEN` | Redis HTTP token; local Docker setup uses `local-redis-token` |
 | `WEB_APP_ORIGIN` | Frontend origin allowed by CORS, Better Auth, and CSRF protection, and used for OAuth callbacks, for example `http://localhost:3000` |
 | `BETTER_AUTH_COOKIE_DOMAIN` | Optional shared parent domain for frontend and API subdomains, for example `example.com`. Leave unset on localhost |
 | `STORAGE_ENDPOINT` | Server-side S3 origin. Use `http://localhost:4566` for host-run Floci or the account's HTTPS R2 S3 origin |
@@ -128,7 +124,7 @@ redirect URI (replace the origin for other environments). The Next.js authentica
 forwards this path to this API. Then, from the repository root:
 
 ```bash
-docker compose -f apps/api/docker-compose.yml up -d postgres redis redis-http
+docker compose -f apps/api/docker-compose.yml up -d postgres
 pnpm --filter api prisma:migrate
 pnpm --filter api dev
 ```
@@ -224,7 +220,7 @@ Nest memory endpoints above are the only memory operations, reached from the con
 Nest routes except `/api/health` receive a global 300 requests/minute sliding-window limit per verified user, with
 an IP fallback for anonymous requests. The Express Better Auth adapter applies the same global
 policy and an additional 5 requests/minute IP-scoped sliding-window policy to sign-in requests.
-Better Auth's process-local limiter is disabled in favor of these distributed Upstash policies.
+All API instances share these quotas through the PostgreSQL `rate_limits` table.
 
 | Endpoint policy | Scope | Limit | Strategy |
 | --- | --- | --- | --- |
@@ -237,11 +233,13 @@ The settings-write quota is shared by `PATCH /api/spaces/name`, `PATCH /api/spac
 and `PATCH /api/spaces/memberships/display-name`. Switching fields does not create a fresh quota.
 Space creation has its own quota, separate from invite operations and settings writes.
 Active-space reads, settings reads, and onboarding completion use only the global policy.
-Health checks bypass it so Redis outages can be reported by the dependency probes.
+Health checks bypass the limiter so they can report a database outage.
 
 Every request that reaches a policy consumes an attempt, including successful requests, invalid
 DTOs, and requests whose database operation fails. A successful join does not clear the quota.
-Fixed windows use Upstash's clock-aligned boundaries; rejected requests do not extend the window.
+Fixed windows reset at clock-aligned boundaries. Sliding windows count timestamps from the preceding
+window duration and make room as each attempt expires. Requests blocked by a quota do not extend it.
+The API periodically deletes expired rows in bounded batches during normal traffic.
 
 Configure the global policy in `src/common/rate-limit/constants/rate-limit.constants.ts`. Configure endpoint
 policies with `@RateLimit` on a controller or handler; handler metadata overrides controller metadata:
@@ -259,7 +257,7 @@ policies with `@RateLimit` on a controller or handler; handler metadata override
 Strategies are `fixed-window` and `sliding-window`. Scopes are `user` and `ip`; user scope falls back
 to IP when anonymous. Omit `key` for an independent controller/handler quota.
 Routes sharing a key must use the same limit, window, strategy, and scope. Changing those values
-creates a new Redis namespace. Global and endpoint quotas never share counters. A rejected request
+starts a fresh quota. Global and endpoint quotas never share counters. A rejected request
 returns the standard API error envelope with status 429 and a `Retry-After` header in seconds.
 Storage failures and limiter timeouts return 503 rather than allowing the request through.
 

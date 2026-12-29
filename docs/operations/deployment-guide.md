@@ -29,7 +29,7 @@ must ignore updates to the image and alias target so an infrastructure apply can
 
 ## Prepare each environment
 
-1. **Separate environments.** Use isolated Terraform state, Neon projects, Redis databases, upload
+1. **Separate environments.** Use isolated Terraform state, Neon projects, upload
    buckets, credentials, and GitHub environments for staging and production. Staging uses the
    `infra-staging` and `app-staging` GitHub environments and `us-east-1`; decide production settings
    before provisioning it.
@@ -41,7 +41,7 @@ must ignore updates to the image and alias target so an infrastructure apply can
 3. **Protect releases.** Require the API, worker, web, and Terraform PR checks on the release branch.
    Restrict direct pushes and deployment access. Serialize releases so migrations and infrastructure
    updates do not overlap.
-4. **Prepare provider access.** Confirm Neon, Upstash, Cloudflare, AWS, Google OAuth, and Vercel
+4. **Prepare provider access.** Confirm Neon, Cloudflare, AWS, Google OAuth, and Vercel
    accounts, permissions, regions, and plan capacity. Store deployment credentials in the matching
    GitHub Environment Secrets. Keep staging and production credentials separate.
 5. **Configure domains and authentication.** Prepare DNS, HTTPS certificates, frontend and API
@@ -56,7 +56,7 @@ values cannot exist before the first provisioning step.
 | Consumer | Credentials or configuration |
 | --- | --- |
 | Migration job | Direct Neon database URL for the migration role. |
-| API Lambda | Pooled Neon URL for the API role, Upstash REST URL and token, R2 object credentials, Better Auth secret, and Google OAuth credentials. |
+| API Lambda | Pooled Neon URL for the API role, R2 object credentials, Better Auth secret, and Google OAuth credentials. The API role needs `SELECT`, `INSERT`, `UPDATE`, and `DELETE` on `rate_limits`. |
 | Worker Lambda | Pooled Neon URL for the worker role and R2 object credentials. |
 | Frontend build | Public site and API URLs for that environment. |
 
@@ -89,6 +89,10 @@ release activation, and manual workflow runs. For later releases:
    URL, and publish and promote the selected Lambda versions. A failed migration blocks promotion.
 4. Verify Lambda readiness and API health before deploying the frontend. Run the end-to-end staging
    smoke checks and investigate any partial release before retrying.
+
+For the rate-limit cutover, apply the `rate_limits` migration and API role grants before promoting
+the new Lambda version. Quotas start fresh at cutover. Remove the old Redis credentials once the
+new version is verified and the old version is no longer a rollback target.
 
 ## Verify and recover
 

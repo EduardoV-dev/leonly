@@ -20,8 +20,6 @@ api_environment_variables = {
   GOOGLE_CLIENT_ID          = "replace-me"
   GOOGLE_CLIENT_SECRET      = "replace-me"
   DATABASE_URL              = "postgresql://leonly:leonly@postgres:5432/leonly?schema=public"
-  UPSTASH_REDIS_REST_URL    = "http://redis-http:80"
-  UPSTASH_REDIS_REST_TOKEN  = "local-redis-token"
   WEB_APP_ORIGIN            = "http://localhost:3000"
   STORAGE_ENDPOINT          = "http://floci:4566"
   STORAGE_SIGNING_ENDPOINT  = "http://localhost:4566"

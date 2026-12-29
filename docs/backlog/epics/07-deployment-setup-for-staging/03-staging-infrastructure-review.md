@@ -58,7 +58,7 @@ new configuration. A checked item means its fix and verification are complete.
   access still works. Bucket encryption and public-access blocks do not enforce transport security.
 - [ ] **STG-12 — Configure cost controls.** The live AWS account had a $10 account-wide budget with
   actual-spend notifications at 80% and 100%; no staging budget was declared. Allocate the $5 monthly
-  cross-provider target, configure useful AWS alerts, and set an Upstash budget if using pay-as-you-go.
+  cross-provider target and configure AWS alerts.
   Verify provider plans and alert delivery. AWS alerts notify but do not cap spending.
 - [ ] **STG-13 — Correct infrastructure documentation.** `infra/README.md:38–39` described Neon as
   protected although its Terraform guard was disabled; lines 197–200 said the S3 backend was not yet
@@ -86,10 +86,10 @@ found in `us-east-1`. Both staging hostnames failed DNS resolution from the revi
 
 The declared worker uses a real-digest-shaped reference, queue-scoped consume permissions, a one-record
 batch, partial-batch responses, and a 720-second queue visibility timeout for its 120-second function
-timeout. Redis has TLS and Terraform destruction protection; R2 disables its public development domain
+timeout. R2 disables its public development domain
 and restricts upload CORS. These are configuration observations, not proof of a deployed service.
 
-- [ ] Verify live Neon, Upstash, Cloudflare, Vercel, and Google OAuth settings, credentials, isolation,
+- [ ] Verify live Neon, Cloudflare, Vercel, and Google OAuth settings, credentials, isolation,
   costs, and permissions; those provider accounts were not inspected during the review.
 - [ ] Verify shared state access through local credentials and GitHub OIDC, lock contention and recovery,
   and restoration of a prior version to an isolated location. Preserve existing state before migration.
@@ -106,4 +106,3 @@ and restricts upload CORS. These are configuration observations, not proof of a 
 - [Neon roles and privileges](https://neon.com/docs/manage/roles)
 - [Vercel automatic Git deployments](https://vercel.com/docs/project-configuration/git-configuration#git.deploymentenabled)
 - [Cloudflare Universal SSL hostname coverage](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/)
-- [Upstash Redis pricing and budget](https://upstash.com/pricing/redis)

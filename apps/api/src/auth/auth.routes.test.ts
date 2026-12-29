@@ -2,8 +2,8 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import { createApiApp } from "../app/create-app/create-app";
-import { rateLimitStorage } from "../app/tests/rate-limit-setup";
-import { RedisService } from "../common/redis/redis.service";
+import { rateLimitCheck } from "../app/tests/rate-limit-setup";
+import { PrismaService } from "../common/prisma/prisma.service";
 
 vi.mock("../common/configs/environment-variables.config", () => ({
   ENVIRONMENT_VARIABLES: {
@@ -11,8 +11,6 @@ vi.mock("../common/configs/environment-variables.config", () => ({
     GOOGLE_CLIENT_ID: "test-google-client-id",
     GOOGLE_CLIENT_SECRET: "test-google-client-secret",
     DATABASE_URL: "postgresql://localhost/auth",
-    UPSTASH_REDIS_REST_URL: "https://redis.example.com",
-    UPSTASH_REDIS_REST_TOKEN: "test-redis-token",
     WEB_APP_ORIGIN: "http://localhost:3000",
     STORAGE_ENDPOINT: "http://localhost:4566",
     STORAGE_REGION: "us-east-1",
@@ -38,12 +36,6 @@ vi.mock("../common/prisma/prisma.service", () => ({
   },
 }));
 
-vi.mock("../common/redis/redis.service", () => ({
-  RedisService: class {
-    ping = vi.fn().mockResolvedValue(true);
-  },
-}));
-
 describe("Google authentication routes", () => {
   it.each(["/api/auth/get-session", "/api/auth/callback/google"])(
     "applies the global limit to %s",
@@ -51,15 +43,14 @@ describe("Google authentication routes", () => {
       const app = await createApiApp();
       try {
         await app.init();
-        rateLimitStorage.limit.mockResolvedValue({
+        rateLimitCheck.mockResolvedValue({
           success: false,
           reset: Date.now() + 20_000,
-          pending: Promise.resolve(),
         });
         const response = await request(app.getHttpServer()).get(path).expect(429);
         expect(response.body).toMatchObject({ ok: false, data: null });
         expect(Number(response.headers["retry-after"])).toBeGreaterThanOrEqual(19);
-        expect(rateLimitStorage.limit).toHaveBeenCalledOnce();
+        expect(rateLimitCheck).toHaveBeenCalledOnce();
       } finally {
         await app.close();
       }
@@ -72,22 +63,27 @@ describe("Google authentication routes", () => {
       const app = await createApiApp();
       try {
         await app.init();
-        rateLimitStorage.limit.mockImplementation(async (_identifier, options) =>
-          options.prefix.includes("endpoint:auth-sign-in")
-            ? { success: false, reset: Date.now() + 20_000, pending: Promise.resolve() }
-            : undefined,
-        );
+        rateLimitCheck.mockImplementation(async ({ policy }) => ({
+          success: policy?.key !== "auth-sign-in",
+          reset: Date.now() + 20_000,
+        }));
         const response = await request(app.getHttpServer())
           .post(path)
           .send({ provider: "google" })
           .expect(429);
         expect(response.body).toMatchObject({ ok: false, data: null });
         expect(Number(response.headers["retry-after"])).toBeGreaterThanOrEqual(19);
-        expect(rateLimitStorage.limit).toHaveBeenCalledTimes(2);
-        expect(rateLimitStorage.limit).toHaveBeenLastCalledWith(
-          expect.stringMatching(/^ip:/),
+        expect(rateLimitCheck).toHaveBeenCalledTimes(2);
+        expect(rateLimitCheck).toHaveBeenLastCalledWith(
           expect.objectContaining({
-            limiter: { strategy: "sliding-window", limit: 5, window: "1 m" },
+            identifier: expect.stringMatching(/^ip:/),
+            policy: {
+              strategy: "sliding-window",
+              limit: 5,
+              window: "1 m",
+              scope: "ip",
+              key: "auth-sign-in",
+            },
           }),
         );
       } finally {
@@ -109,7 +105,7 @@ describe("Google authentication routes", () => {
         .expect(200)
         .expect({
           status: "ok",
-          checks: { database: "up", redis: "up" },
+          checks: { database: "up" },
         });
       await request(server).get("/docs").expect(404);
       await request(server).get("/openapi.json").expect(404);
@@ -139,10 +135,10 @@ describe("Google authentication routes", () => {
     }
   });
 
-  it("reports Redis health even when rate-limit storage is unavailable", async () => {
+  it("reports database health even when rate limiting would fail", async () => {
     const app = await createApiApp();
-    const ping = vi.spyOn(app.get(RedisService), "ping").mockRejectedValue(new Error("Redis down"));
-    rateLimitStorage.limit.mockRejectedValue(new Error("Rate-limit storage down"));
+    vi.mocked(app.get(PrismaService).$queryRaw).mockRejectedValue(new Error("Database down"));
+    rateLimitCheck.mockRejectedValue(new Error("Rate-limit storage down"));
 
     try {
       await app.init();
@@ -150,10 +146,9 @@ describe("Google authentication routes", () => {
         .get("/api/health")
         .expect(503)
         .expect("Cache-Control", "no-store")
-        .expect({ status: "degraded", checks: { database: "up", redis: "down" } });
-      expect(rateLimitStorage.limit).not.toHaveBeenCalled();
+        .expect({ status: "down", checks: { database: "down" } });
+      expect(rateLimitCheck).not.toHaveBeenCalled();
     } finally {
-      ping.mockRestore();
       await app.close();
     }
   });

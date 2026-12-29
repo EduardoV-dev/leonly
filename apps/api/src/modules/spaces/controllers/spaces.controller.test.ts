@@ -6,6 +6,7 @@ import { ExpressAdapter } from "@nestjs/platform-express";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppModule } from "../../../app/app.module";
+import "../../../app/tests/rate-limit-setup";
 
 const { session, findFirst, create } = vi.hoisted(() => ({
   session: vi.fn(),
@@ -26,8 +27,6 @@ vi.mock("../../../auth/configs/auth.config", () => ({
 
 vi.mock("../../../common/configs/environment-variables.config", () => ({
   ENVIRONMENT_VARIABLES: {
-    UPSTASH_REDIS_REST_URL: "https://redis.example.com",
-    UPSTASH_REDIS_REST_TOKEN: "test-redis-token",
     STORAGE_ENDPOINT: "http://localhost:4566",
     STORAGE_REGION: "us-east-1",
     STORAGE_BUCKET: "test-bucket",

@@ -14,8 +14,6 @@ const fixtures = vi.hoisted(() => ({
 
 vi.mock("../../common/configs/environment-variables.config", () => ({
   ENVIRONMENT_VARIABLES: {
-    UPSTASH_REDIS_REST_URL: "https://redis.example.com",
-    UPSTASH_REDIS_REST_TOKEN: "test-token",
     STORAGE_ENDPOINT: "http://internal-floci:4566",
     STORAGE_SIGNING_ENDPOINT: "http://localhost:4566",
     STORAGE_REGION: "us-east-1",

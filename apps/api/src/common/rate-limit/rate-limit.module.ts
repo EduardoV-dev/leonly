@@ -1,11 +1,11 @@
 import { Module } from "@nestjs/common";
 import { AuthModule } from "../../auth/auth.module";
-import { RedisModule } from "../redis/redis.module";
+import { PrismaModule } from "../prisma/prisma.module";
 import { RateLimitGuard } from "./guards/rate-limit.guard";
 import { RateLimitService } from "./rate-limit.service";
 
 @Module({
-  imports: [RedisModule, AuthModule],
+  imports: [PrismaModule, AuthModule],
   providers: [RateLimitService, RateLimitGuard],
   exports: [RateLimitService, RateLimitGuard],
 })

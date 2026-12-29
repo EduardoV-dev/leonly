@@ -1,9 +1,10 @@
+import { ServiceUnavailableException } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type AuthenticatedRequest, AuthGuard } from "../../auth/guards/auth.guard";
 import { mountApiDocs } from "../api-docs/api-docs";
-import { rateLimitStorage } from "../tests/rate-limit-setup";
+import { rateLimitCheck } from "../tests/rate-limit-setup";
 import { createApiApp } from "./create-app";
 
 vi.mock("../../common/configs/environment-variables.config", () => ({
@@ -12,8 +13,6 @@ vi.mock("../../common/configs/environment-variables.config", () => ({
     GOOGLE_CLIENT_ID: "test-google-client-id",
     GOOGLE_CLIENT_SECRET: "test-google-client-secret",
     DATABASE_URL: "postgresql://localhost/auth",
-    UPSTASH_REDIS_REST_URL: "https://redis.example.com",
-    UPSTASH_REDIS_REST_TOKEN: "test-redis-token",
     WEB_APP_ORIGIN: "http://localhost:3000",
     STORAGE_ENDPOINT: "http://localhost:4566",
     STORAGE_REGION: "us-east-1",
@@ -59,8 +58,9 @@ describe("API application", () => {
       const schema =
         document.body.paths["/api/health"].get.responses[status].content["application/json"].schema;
       expect(schema.required).toEqual(["status", "checks"]);
-      expect(schema.properties.status.enum).toEqual(["ok", "degraded", "down"]);
-      expect(schema.example).toHaveProperty("checks.database");
+      expect(schema.properties.status.enum).toEqual(["ok", "down"]);
+      expect(schema.properties.checks.required).toEqual(["database"]);
+      expect(schema.example.checks).toEqual({ database: status === 200 ? "up" : "down" });
       expect(schema.example).not.toHaveProperty("ok");
     }
     expect(document.body.paths).toHaveProperty("/api/spaces");
@@ -141,10 +141,9 @@ describe("API application", () => {
   });
 
   it("applies the global limit before authentication and ignores spoofed forwarding headers", async () => {
-    rateLimitStorage.limit.mockResolvedValue({
+    rateLimitCheck.mockResolvedValue({
       success: false,
       reset: Date.now() + 10_000,
-      pending: Promise.resolve(),
     });
     const response = await request(app.getHttpServer())
       .get("/api/users/me/space")
@@ -156,18 +155,22 @@ describe("API application", () => {
       error: [{ code: "HTTP_429", message: expect.any(String) }],
     });
     expect(Number(response.headers["retry-after"])).toBeGreaterThanOrEqual(9);
-    const [identifier, options] = rateLimitStorage.limit.mock.calls[0];
+    const [{ identifier, endpoint }] = rateLimitCheck.mock.calls[0];
     expect(identifier).toMatch(/^ip:/);
     expect(identifier).not.toContain("203.0.113.99");
-    expect(options.prefix).toContain("global");
-    expect(rateLimitStorage.limit).toHaveBeenCalledOnce();
+    expect(endpoint).toBeUndefined();
+    expect(rateLimitCheck).toHaveBeenCalledOnce();
   });
 
   it("returns 503 instead of bypassing an unavailable limiter", async () => {
-    rateLimitStorage.limit.mockRejectedValue(new Error("private Redis connection error"));
+    rateLimitCheck.mockRejectedValue(
+      new ServiceUnavailableException("Rate limiting is temporarily unavailable.", {
+        cause: new Error("private database connection error"),
+      }),
+    );
     const response = await request(app.getHttpServer()).get("/api/users/me/space").expect(503);
     expect(response.body).toMatchObject({ ok: false, data: null });
-    expect(JSON.stringify(response.body)).not.toContain("private Redis");
+    expect(JSON.stringify(response.body)).not.toContain("private database");
   });
 
   it("allows credentialed browser preflights from the configured frontend", async () => {

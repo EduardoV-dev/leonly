@@ -22,7 +22,7 @@ using the deployed observability tools.
 - Starting with a reported request ID, an operator can find the request, its status/duration, relevant
   gateway/invocation context, and its trace when sampled. Instructions provide a log-based path when
   no trace was sampled or execution terminated before export.
-- Authentication rejection, database/Redis timeout, storage failure, gateway integration failure,
+- Authentication rejection, database timeout, storage failure, gateway integration failure,
   and queue publication failure can be distinguished without exposing private input or provider secrets.
 - A successful save followed by failed publication or processing remains diagnosable. Operators can
   distinguish unpublished outbox backlog, queued work, transient retries, exhausted processing, DLQ

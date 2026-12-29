@@ -4,7 +4,7 @@ import { ExpressAdapter } from "@nestjs/platform-express";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppModule } from "../../../app/app.module";
-import { rateLimitStorage } from "../../../app/tests/rate-limit-setup";
+import { rateLimitCheck } from "../../../app/tests/rate-limit-setup";
 
 const { session, member, space, queryRaw, transaction } = vi.hoisted(() => ({
   session: vi.fn(),
@@ -31,8 +31,6 @@ vi.mock("../../../auth/configs/auth.config", () => ({
 
 vi.mock("../../../common/configs/environment-variables.config", () => ({
   ENVIRONMENT_VARIABLES: {
-    UPSTASH_REDIS_REST_URL: "https://redis.example.com",
-    UPSTASH_REDIS_REST_TOKEN: "test-redis-token",
     STORAGE_ENDPOINT: "http://localhost:4566",
     STORAGE_REGION: "us-east-1",
     STORAGE_BUCKET: "test-bucket",
@@ -58,7 +56,15 @@ describe("memberships API", () => {
   });
 
   beforeEach(() => {
-    vi.resetAllMocks();
+    for (const mock of [
+      session,
+      queryRaw,
+      transaction,
+      ...Object.values(member),
+      ...Object.values(space),
+    ]) {
+      mock.mockReset();
+    }
     session.mockResolvedValue({ user: { id: "better-auth-user", name: "Account Name" } });
     member.findFirst.mockResolvedValue(null);
     member.updateMany.mockResolvedValue({ count: 1 });
@@ -169,11 +175,10 @@ describe("memberships API", () => {
   it.each(["/api/spaces/memberships", "/api/spaces/invites/validations"])(
     "preserves Retry-After for locked attempts at %s",
     async (path) => {
-      rateLimitStorage.limit.mockImplementation(async (_identifier, options) =>
-        options.prefix.includes("endpoint:join-attempts")
-          ? { success: false, reset: Date.now() + 600_000, pending: Promise.resolve() }
-          : undefined,
-      );
+      rateLimitCheck.mockImplementation(async ({ policy }) => ({
+        success: policy?.key !== "join-attempts",
+        reset: Date.now() + 600_000,
+      }));
       const response = await post({ path, body: { invite_code: "LNY-7KMP2" } });
       expect(response.status).toBe(429);
       expect(Number(response.headers["retry-after"])).toBeGreaterThanOrEqual(599);
@@ -184,10 +189,11 @@ describe("memberships API", () => {
 
   it("shares a fixed-window quota for successful validation and joining without clearing it", async () => {
     let requests = 0;
-    rateLimitStorage.limit.mockImplementation(async (_identifier, options) => {
-      if (!options.prefix.includes("endpoint:join-attempts")) return undefined;
-      expect(options.limiter).toEqual({ strategy: "fixed-window", limit: 5, window: "10 m" });
-      return { success: ++requests <= 5, reset: Date.now() + 600_000, pending: Promise.resolve() };
+    rateLimitCheck.mockImplementation(async ({ policy }) => {
+      const reset = Date.now() + 600_000;
+      if (policy?.key !== "join-attempts") return { success: true, reset };
+      expect(policy).toMatchObject({ strategy: "fixed-window", limit: 5, window: "10 m" });
+      return { success: ++requests <= 5, reset };
     });
     for (let index = 0; index < 4; index += 1) {
       await post({
@@ -206,9 +212,11 @@ describe("memberships API", () => {
 
   it("counts DTO validation failures before database work", async () => {
     await post({ path: "/api/spaces/memberships", body: { invite_code: 42 } }).expect(400);
-    expect(rateLimitStorage.limit).toHaveBeenCalledWith(
-      "user:better-auth-user",
-      expect.objectContaining({ prefix: expect.stringContaining("endpoint:join-attempts") }),
+    expect(rateLimitCheck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identifier: "user:better-auth-user",
+        policy: expect.objectContaining({ key: "join-attempts" }),
+      }),
     );
     expect(transaction).not.toHaveBeenCalled();
   });

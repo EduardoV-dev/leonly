@@ -4,7 +4,7 @@ import { SwaggerModule } from "@nestjs/swagger";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppModule } from "../app.module";
-import { rateLimitStorage } from "./rate-limit-setup";
+import { rateLimitCheck } from "./rate-limit-setup";
 
 const { session, create, findMember, queryRaw } = vi.hoisted(() => ({
   session: vi.fn(),
@@ -62,16 +62,13 @@ describe("Nest endpoint rate-limit policies", () => {
     queryRaw.mockResolvedValue([
       { spaceId: "space-id", memberId: "member-id", updatedAt: REVISION },
     ]);
-    rateLimitStorage.limit.mockImplementation(async (identifier, options) => {
-      if (!options.prefix.includes("endpoint:")) return undefined;
-      const key = `${options.prefix}:${identifier}`;
+    rateLimitCheck.mockImplementation(async ({ identifier, endpoint, policy }) => {
+      const reset = Date.now() + 60_000;
+      if (!endpoint || !policy) return { success: true, reset };
+      const key = `${policy.key ?? endpoint}:${identifier}`;
       const count = (counters.get(key) ?? 0) + 1;
       counters.set(key, count);
-      return {
-        success: count <= options.limiter.limit,
-        reset: Date.now() + 60_000,
-        pending: Promise.resolve(),
-      };
+      return { success: count <= policy.limit, reset };
     });
   });
 
@@ -93,9 +90,11 @@ describe("Nest endpoint rate-limit policies", () => {
     expect(Number(blocked.headers["retry-after"])).toBeGreaterThanOrEqual(59);
     expect(create).toHaveBeenCalledTimes(5);
     expect(findMember).toHaveBeenCalledTimes(5);
-    expect(rateLimitStorage.limit).toHaveBeenCalledWith(
-      "user:first-user",
-      expect.objectContaining({ limiter: { strategy: "fixed-window", limit: 5, window: "10 m" } }),
+    expect(rateLimitCheck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identifier: "user:first-user",
+        policy: expect.objectContaining({ strategy: "fixed-window", limit: 5, window: "10 m" }),
+      }),
     );
     session.mockResolvedValue({ user: { id: "second-user", name: "Annie" } });
     await postSpace().expect(201);
@@ -119,14 +118,16 @@ describe("Nest endpoint rate-limit policies", () => {
       expect(Number(blocked.headers["retry-after"])).toBeGreaterThanOrEqual(59);
     }
     expect(queryRaw).toHaveBeenCalledTimes(60);
-    const prefixes = rateLimitStorage.limit.mock.calls
-      .map(([, options]) => options)
-      .filter((options) => options.prefix.includes("endpoint:settings-writes"))
-      .map((options) => {
-        expect(options.limiter).toEqual({ strategy: "sliding-window", limit: 30, window: "1 m" });
-        return options.prefix;
+    const policies = rateLimitCheck.mock.calls.flatMap(([{ policy }]) => (policy ? [policy] : []));
+    expect(policies).toHaveLength(33);
+    for (const policy of policies) {
+      expect(policy).toMatchObject({
+        key: "settings-writes",
+        strategy: "sliding-window",
+        limit: 30,
+        window: "1 m",
       });
-    expect(new Set(prefixes).size).toBe(1);
+    }
     session.mockResolvedValue({ user: { id: "second-user", name: "Annie" } });
     await patchSetting(SETTINGS_REQUESTS[0]).expect(200);
     expect(queryRaw).toHaveBeenCalledTimes(62);

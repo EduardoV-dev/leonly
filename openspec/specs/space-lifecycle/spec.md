@@ -125,53 +125,52 @@ membership count, lifecycle state, or whether a code ever existed.
 
 #### Scenario: Unexpected server failure occurs
 - **WHEN** invite processing fails for a transient or unexpected server reason
-- **THEN** the system returns a generic retryable server error and does not record a failed join attempt
+- **THEN** the system returns a generic retryable server error
 
 ### Requirement: Atomic join-attempt rate limiting
-The server SHALL track failed invite validation and redemption attempts per authenticated user in
-Redis using fixed 10-minute windows. Each user's allowance SHALL be five failures per window. The
-first five failures SHALL receive their applicable safe errors. Once the allowance is exhausted,
+The server SHALL track invite validation and redemption attempts per authenticated user in
+PostgreSQL using fixed, clock-aligned 10-minute windows. Each user's allowance SHALL be five attempts
+per window. Once the allowance is exhausted,
 subsequent validation and redemption requests in that window MUST be rejected before code lookup or
 membership mutation with HTTP `429` and `Too many join attempts. Try again in 10 minutes.`
 
 `Retry-After` SHALL be the positive whole number of seconds until the current fixed window resets,
 rounded up and clamped to at least one second. Rejected requests MUST NOT move that boundary or start
-a separate 10-minute lock. Failures SHALL expire at the fixed window boundary, even if the last
-failure was recent. A successful redemption SHALL clear the user's failure count after its database
-transaction commits. Successful validation alone MUST NOT clear failures, and transient server
-failures MUST NOT count. Validation and redemption MUST share the same attempt state and be serialized
-with a Redis per-user mutex, including requests from concurrent sessions of that user.
+a separate 10-minute lock. Attempts SHALL expire at the fixed window boundary, even if the last
+attempt was recent. Each request admitted by the quota counts before DTO validation or business
+processing, and a successful validation or redemption SHALL NOT clear the quota. Validation and
+redemption MUST atomically share the same attempt state across concurrent sessions and API instances.
 
-#### Scenario: First five attempts fail
-- **WHEN** an authenticated user accumulates up to five failed invite attempts in the current fixed window
-- **THEN** each attempt receives its applicable safe error and is recorded atomically
+#### Scenario: First five attempts
+- **WHEN** an authenticated user makes up to five invite attempts in the current fixed window
+- **THEN** each attempt receives its applicable result and is recorded atomically
 
 #### Scenario: Allowance is exhausted
-- **WHEN** the user makes another request after five failures in the current fixed window
+- **WHEN** the user makes another request after five attempts in the current fixed window
 - **THEN** the server returns `429`, the remaining fixed-window `Retry-After`, and the rate-limit message without code lookup
 
 #### Scenario: Concurrent attempts reach the limit
-- **WHEN** concurrent requests would cross the five-failure boundary
-- **THEN** serialized rate-limit state permits no request to bypass the fixed-window failure allowance
+- **WHEN** concurrent requests would exceed five attempts
+- **THEN** atomic rate-limit updates admit no more than five attempts in the window
 
 #### Scenario: Request arrives before the window resets
 - **WHEN** a request arrives after the allowance is exhausted but before the window resets
 - **THEN** the server returns `429` with the rounded-up remaining seconds and does not extend the window
 
-#### Scenario: Failure state resets
-- **WHEN** redemption succeeds or the fixed window resets
-- **THEN** the next failed request begins a fresh count for the current window
+#### Scenario: Attempt count resets
+- **WHEN** the fixed window resets
+- **THEN** the next request begins a fresh count for the current window
 
-#### Scenario: Failures occur near a window boundary
-- **WHEN** five failures exhaust the allowance shortly before the fixed window resets
+#### Scenario: Attempts occur near a window boundary
+- **WHEN** five attempts exhaust the allowance shortly before the fixed window resets
 - **THEN** requests are blocked only until that boundary, not for 10 minutes after the fifth or sixth request
 
 ### Requirement: Join input and atomic redemption
 Redemption SHALL require an authenticated user, a valid invite input, and a joining display name
 trimmed to 2 through 100 characters. A successful redemption MUST atomically create the second active
 membership, complete that member's onboarding, and consume the invite in one database transaction.
-After that transaction commits, the server SHALL clear the user's Redis failed-attempt state and
-return only the joined active-space identifier needed for routing.
+After that transaction commits, the server SHALL return only the joined active-space identifier
+needed for routing.
 
 #### Scenario: Eligible user redeems an invite
 - **WHEN** an authenticated user without an active membership submits a current invite and valid name

@@ -2,7 +2,7 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyResult, Context } from "aws
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { handler } from "../../lambda";
 import { createApiApp } from "../create-app/create-app";
-import { rateLimitStorage } from "./rate-limit-setup";
+import { rateLimitCheck } from "./rate-limit-setup";
 
 const BODY_LIMIT_BYTES = 1024 * 1024;
 const { createVerification } = vi.hoisted(() => ({ createVerification: vi.fn() }));
@@ -27,8 +27,6 @@ vi.mock("../../common/configs/environment-variables.config", () => ({
     STORAGE_SECRET_ACCESS_KEY: "test-secret",
     SQS_QUEUES_URLS: { memories: "http://localhost:4566/000000000000/images" },
     AWS_REGION: "us-east-1",
-    UPSTASH_REDIS_REST_URL: "https://redis.example.com",
-    UPSTASH_REDIS_REST_TOKEN: "test-token",
   },
   getWebAppOrigin: () => "https://app.example.com",
 }));
@@ -137,9 +135,9 @@ describe("Lambda API documentation", () => {
 
 describe("Lambda request bodies", () => {
   it("starts Google sign-in after an asynchronous rate-limit check", async () => {
-    rateLimitStorage.limit.mockImplementation(async () => {
+    rateLimitCheck.mockImplementation(async () => {
       await new Promise<void>((resolve) => setImmediate(resolve));
-      return { success: true, reset: Date.now() + 60_000, pending: Promise.resolve() };
+      return { success: true, reset: Date.now() + 60_000 };
     });
 
     const response = await invoke({
@@ -158,10 +156,9 @@ describe("Lambda request bodies", () => {
   });
 
   it("still rejects sign-in when the limiter denies the request", async () => {
-    rateLimitStorage.limit.mockResolvedValue({
+    rateLimitCheck.mockResolvedValue({
       success: false,
       reset: Date.now() + 60_000,
-      pending: Promise.resolve(),
     });
 
     const response = await invoke({

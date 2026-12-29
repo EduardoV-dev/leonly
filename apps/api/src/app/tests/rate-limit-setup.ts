@@ -1,36 +1,21 @@
-import { beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
+import { RateLimitService } from "../../common/rate-limit/rate-limit.service";
 
-const rateLimitStorage = vi.hoisted(() => ({
-  limit: vi.fn(),
-}));
+type Check = RateLimitService["check"];
 
-vi.mock("@upstash/ratelimit", () => ({
-  Ratelimit: class {
-    constructor(private readonly options: { prefix: string; limiter: unknown }) {}
-    static fixedWindow = (limit: number, window: string) => ({
-      strategy: "fixed-window",
-      limit,
-      window,
-    });
-    static slidingWindow = (limit: number, window: string) => ({
-      strategy: "sliding-window",
-      limit,
-      window,
-    });
-    async limit(identifier: string) {
-      return (
-        (await rateLimitStorage.limit(identifier, this.options)) ?? {
-          success: true,
-          reset: Date.now() + 60_000,
-          pending: Promise.resolve(),
-        }
-      );
-    }
-  },
-}));
+const rateLimitCheck =
+  vi.fn<(...args: Parameters<Check>) => Promise<Awaited<ReturnType<Check>> | undefined>>();
 
 beforeEach(() => {
-  rateLimitStorage.limit.mockReset();
+  rateLimitCheck.mockReset();
+  vi.spyOn(RateLimitService.prototype, "check").mockImplementation(
+    async (params) =>
+      (await rateLimitCheck(params)) ?? { success: true, reset: Date.now() + 60_000 },
+  );
 });
 
-export { rateLimitStorage };
+afterEach(() => {
+  vi.mocked(RateLimitService.prototype.check).mockRestore();
+});
+
+export { rateLimitCheck };
